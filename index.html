@@ -1,0 +1,520 @@
+<!-- Three.js (3Dライブラリ) -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/t<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+  <title>3D雪玉合戦</title>
+  <script src="https://cdn.tailwindcss.com"></script>hree.js/r128/three.min.js"></script>
+  <style>
+    body {
+      user-select: none;
+      -webkit-user-select: none;
+      touch-action: none;
+      overflow: hidden;
+    }
+  </style>
+</head>
+<body class="bg-slate-900 text-white font-sans min-h-screen flex flex-col items-center justify-center relative">
+
+  <!-- 3D表示用コンテナ -->
+  <div id="canvasContainer" class="w-full h-screen absolute inset-0"></div>
+
+  <!-- HUD (情報表示UI) -->
+  <div class="absolute top-4 left-1/2 -translate-x-1/2 w-full max-w-lg px-4 pointer-events-none z-10 flex flex-col items-center">
+    <h1 class="text-xl sm:text-2xl font-black text-cyan-300 drop-shadow-md mb-2 flex items-center gap-2">
+      <span>❄️</span> 3D雪玉合戦 <span>❄️</span>
+    </h1>
+
+    <div class="w-full bg-slate-900/80 backdrop-blur-md px-4 py-2.5 rounded-2xl border border-slate-700/60 shadow-xl flex justify-between items-center text-sm sm:text-base">
+      <!-- 敵倒した数 -->
+      <div class="flex items-center gap-1.5">
+        <span class="text-slate-400 font-bold">倒した敵:</span>
+        <span id="scoreText" class="font-black text-yellow-400 text-lg">0 / 5</span>
+      </div>
+
+      <!-- プレイヤーHP -->
+      <div class="flex items-center gap-1.5">
+        <span class="text-slate-400 font-bold">HP:</span>
+        <div class="w-24 bg-slate-950 rounded-full h-4 border border-slate-700 overflow-hidden relative">
+          <div id="hpBar" class="bg-emerald-400 h-full w-full transition-all duration-200"></div>
+        </div>
+      </div>
+
+      <!-- 残り時間 -->
+      <div class="flex items-center gap-1.5">
+        <span class="text-slate-400 font-bold">時間:</span>
+        <span id="timerText" class="font-black text-cyan-400 text-lg">30秒</span>
+      </div>
+    </div>
+  </div>
+
+  <!-- スタート & 結果画面オーバーレイ -->
+  <div id="overlay" class="absolute inset-0 bg-slate-950/85 backdrop-blur-md flex flex-col items-center justify-center p-6 text-center z-20">
+    <div class="max-w-md w-full bg-slate-900 rounded-2xl p-6 border border-slate-700 shadow-2xl flex flex-col items-center">
+      <h2 id="overlayTitle" class="text-3xl font-black text-cyan-300 mb-4">3D雪玉合戦</h2>
+      
+      <div id="overlayDescription" class="text-sm text-slate-300 mb-6 space-y-2 text-left bg-slate-950/60 p-4 rounded-xl border border-slate-800 w-full">
+        <p class="font-bold text-cyan-400 text-base">【遊び方】</p>
+        <p>🎯 <b>カーソル/タッチ操作</b>: ポインターの場所に向かってキャラクターが移動します。</p>
+        <p>❄️ <b>雪玉のチャージ</b>: 移動中は手元の雪玉が大きく育ちます。</p>
+        <p>🚀 <b>雪玉の発射</b>: 立ち止まる（カーソルを止める）と、向いている方向に雪玉を発射！</p>
+        <p>⚠️ <b>敵の反撃</b>: 5人の敵も雪玉を投げてきます！食らうとHPが減ります。</p>
+        <p>🏆 <b>勝利条件</b>: 制限時間<b>30秒</b>以内に敵5人を全滅させれば勝利！</p>
+      </div>
+
+      <button id="startBtn" class="bg-cyan-500 hover:bg-cyan-400 text-slate-950 font-black px-10 py-3.5 rounded-full text-lg shadow-lg hover:scale-105 active:scale-95 transition-all">
+        ゲームスタート
+      </button>
+    </div>
+  </div>
+
+  <script>
+    // --- グローバル変数 ---
+    let scene, camera, renderer;
+    let gameState = 'START'; // 'START', 'PLAYING', 'GAMEOVER'
+    let score = 0;
+    let playerHp = 100;
+    let timeLeft = 30;
+    let timerInterval = null;
+
+    // ３Dオブジェクト管理
+    let playerMesh, heldSnowballMesh;
+    let enemies = [];
+    let playerSnowballs = [];
+    let enemySnowballs = [];
+
+    // 入力・レイキャスト管理
+    const raycaster = new THREE.Raycaster();
+    const mouse = new THREE.Vector2();
+    const targetPosition = new THREE.Vector3(0, 0, 10);
+    let isMouseMoving = false;
+    let mouseStopTimer = null;
+
+    // プレイヤー状態
+    const player = {
+      position: new THREE.Vector3(0, 0.8, 12),
+      radius: 0.8,
+      speed: 0.25,
+      snowballRadius: 0.2,
+      maxSnowballRadius: 1.2,
+      snowballChargeRate: 0.015,
+      direction: new THREE.Vector3(0, 0, -1)
+    };
+
+    // UI要素の参照
+    const scoreText = document.getElementById('scoreText');
+    const timerText = document.getElementById('timerText');
+    const hpBar = document.getElementById('hpBar');
+    const overlay = document.getElementById('overlay');
+    const overlayTitle = document.getElementById('overlayTitle');
+    const overlayDescription = document.getElementById('overlayDescription');
+    const startBtn = document.getElementById('startBtn');
+    const container = document.getElementById('canvasContainer');
+
+    // --- 初期化処理 (Three.jsセットアップ) ---
+    function initThree() {
+      // シーン
+      scene = new THREE.Scene();
+      scene.background = new THREE.Color(0x0f172a);
+      scene.fog = new THREE.Fog(0x0f172a, 20, 55);
+
+      // カメラ
+      camera = new THREE.PerspectiveCamera(45, window.innerWidth / window.innerHeight, 0.1, 100);
+      camera.position.set(0, 22, 28);
+      camera.lookAt(0, 0, 2);
+
+      // レンダラー
+      renderer = new THREE.WebGLRenderer({ antialias: true });
+      renderer.setSize(window.innerWidth, window.innerHeight);
+      renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+      renderer.shadowMap.enabled = true;
+      container.appendChild(renderer.domElement);
+
+      // ライト
+      const ambientLight = new THREE.AmbientLight(0xffffff, 0.6);
+      scene.add(ambientLight);
+
+      const dirLight = new THREE.DirectionalLight(0xffffff, 0.8);
+      dirLight.position.set(15, 30, 15);
+      dirLight.castShadow = true;
+      dirLight.shadow.mapSize.width = 1024;
+      dirLight.shadow.mapSize.height = 1024;
+      scene.add(dirLight);
+
+      // フィールド（雪原）
+      const groundGeo = new THREE.PlaneGeometry(40, 40);
+      const groundMat = new THREE.MeshStandardMaterial({ color: 0xe2e8f0, roughness: 0.8 });
+      const ground = new THREE.Mesh(groundGeo, groundMat);
+      ground.rotation.x = -Math.PI / 2;
+      ground.receiveShadow = true;
+      ground.name = "ground";
+      scene.add(ground);
+
+      // フィールドの外枠壁
+      const fenceMat = new THREE.MeshStandardMaterial({ color: 0x334155 });
+      const wallGeo = new THREE.BoxGeometry(40, 1.5, 1);
+      
+      const wallN = new THREE.Mesh(wallGeo, fenceMat); wallN.position.set(0, 0.75, -20); scene.add(wallN);
+      const wallS = new THREE.Mesh(wallGeo, fenceMat); wallS.position.set(0, 0.75, 20); scene.add(wallS);
+      const wallE = new THREE.Mesh(new THREE.BoxGeometry(1, 1.5, 40), fenceMat); wallE.position.set(20, 0.75, 0); scene.add(wallE);
+      const wallW = new THREE.Mesh(new THREE.BoxGeometry(1, 1.5, 40), fenceMat); wallW.position.set(-20, 0.75, 0); scene.add(wallW);
+
+      // プレイヤーメッシュ作成（青いカプセル風）
+      const playerGroup = new THREE.Group();
+      const bodyGeo = new THREE.SphereGeometry(player.radius, 16, 16);
+      const bodyMat = new THREE.MeshStandardMaterial({ color: 0x38bdf8, roughness: 0.3 });
+      const body = new THREE.Mesh(bodyGeo, bodyMat);
+      body.castShadow = true;
+      playerGroup.add(body);
+
+      // 帽子（向きガイド）
+      const hatGeo = new THREE.ConeGeometry(0.5, 0.8, 8);
+      const hatMat = new THREE.MeshStandardMaterial({ color: 0x0284c7 });
+      const hat = new THREE.Mesh(hatGeo, hatMat);
+      hat.rotation.x = Math.PI / 2;
+      hat.position.set(0, 0, -0.6);
+      playerGroup.add(hat);
+
+      playerMesh = playerGroup;
+      scene.add(playerMesh);
+
+      // 手持ち雪玉メッシュ
+      const ballGeo = new THREE.SphereGeometry(1, 16, 16);
+      const ballMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.2 });
+      heldSnowballMesh = new THREE.Mesh(ballGeo, ballMat);
+      heldSnowballMesh.castShadow = true;
+      scene.add(heldSnowballMesh);
+
+      // リサイズ検知
+      window.addEventListener('resize', onWindowResize);
+
+      // ポインター入力イベント
+      window.addEventListener('pointermove', onPointerMove);
+      window.addEventListener('pointerdown', onPointerMove);
+    }
+
+    // ウィンドウリサイズ対応
+    function onWindowResize() {
+      camera.aspect = window.innerWidth / window.innerHeight;
+      camera.updateProjectionMatrix();
+      renderer.setSize(window.innerWidth, window.innerHeight);
+    }
+
+    // マウス/タッチ座標の取得とカーソル追従
+    function onPointerMove(event) {
+      if (gameState !== 'PLAYING') return;
+
+      mouse.x = (event.clientX / window.innerWidth) * 2 - 1;
+      mouse.y = -(event.clientY / window.innerHeight) * 2 + 1;
+
+      // 動き検知（動いている間は雪玉チャージ、止まると発射）
+      isMouseMoving = true;
+      if (mouseStopTimer) clearTimeout(mouseStopTimer);
+      mouseStopTimer = setTimeout(() => {
+        if (isMouseMoving && gameState === 'PLAYING') {
+          isMouseMoving = false;
+          shootPlayerSnowball();
+        }
+      }, 120);
+
+      // 3D空間上の雪原との交点を取得
+      raycaster.setFromCamera(mouse, camera);
+      const intersects = raycaster.intersectObjects(scene.children);
+      for (let i = 0; i < intersects.length; i++) {
+        if (intersects[i].object.name === "ground") {
+          targetPosition.copy(intersects[i].point);
+          targetPosition.y = 0.8; // プレイヤーの高さに合わせる
+          break;
+        }
+      }
+    }
+
+    // 敵クラス
+    class Enemy3D {
+      constructor(x, z) {
+        this.mesh = new THREE.Group();
+
+        // 敵本体（赤・四角）
+        const bodyGeo = new THREE.BoxGeometry(1.4, 1.4, 1.4);
+        const bodyMat = new THREE.MeshStandardMaterial({ color: 0xef4444, roughness: 0.5 });
+        const body = new THREE.Mesh(bodyGeo, bodyMat);
+        body.castShadow = true;
+        this.mesh.add(body);
+
+        // ツノ（形状での区別）
+        const hornGeo = new THREE.ConeGeometry(0.25, 0.6, 4);
+        const hornMat = new THREE.MeshStandardMaterial({ color: 0x991b1b });
+        const hornL = new THREE.Mesh(hornGeo, hornMat);
+        hornL.position.set(-0.4, 0.9, 0);
+        const hornR = new THREE.Mesh(hornGeo, hornMat);
+        hornR.position.set(0.4, 0.9, 0);
+        this.mesh.add(hornL);
+        this.mesh.add(hornR);
+
+        this.mesh.position.set(x, 0.7, z);
+        scene.add(this.mesh);
+
+        this.alive = true;
+        this.vx = (Math.random() - 0.5) * 0.12;
+        this.vz = (Math.random() - 0.5) * 0.08;
+        this.shootTimer = Math.random() * 120 + 60; // ランダムな発射サイクル
+      }
+
+      update() {
+        if (!this.alive) return;
+
+        // 移動
+        this.mesh.position.x += this.vx;
+        this.mesh.position.z += this.vz;
+
+        // 壁反射
+        if (Math.abs(this.mesh.position.x) > 18) this.vx *= -1;
+        if (this.mesh.position.z < -18 || this.mesh.position.z > 2) this.vz *= -1;
+
+        // プレイヤーの方向を向く
+        this.mesh.lookAt(playerMesh.position.x, 0.7, playerMesh.position.z);
+
+        // 敵の雪玉発射タイマー
+        this.shootTimer--;
+        if (this.shootTimer <= 0) {
+          this.shootSnowball();
+          this.shootTimer = Math.random() * 150 + 90; // 次の発射まで1.5〜4秒
+        }
+      }
+
+      shootSnowball() {
+        if (!this.alive || gameState !== 'PLAYING') return;
+
+        // プレイヤーへの方向ベクトル
+        const dir = new THREE.Vector3()
+          .subVectors(playerMesh.position, this.mesh.position)
+          .normalize();
+
+        const ballGeo = new THREE.SphereGeometry(0.35, 12, 12);
+        const ballMat = new THREE.MeshStandardMaterial({ color: 0xfca5a5, roughness: 0.3 }); // 薄赤色の雪玉
+        const mesh = new THREE.Mesh(ballGeo, ballMat);
+        mesh.position.copy(this.mesh.position).add(dir.clone().multiplyScalar(1.2));
+        mesh.castShadow = true;
+        scene.add(mesh);
+
+        enemySnowballs.push({
+          mesh: mesh,
+          dir: dir,
+          speed: 0.28,
+          radius: 0.35
+        });
+      }
+
+      destroy() {
+        this.alive = false;
+        scene.remove(this.mesh);
+      }
+    }
+
+    // プレイヤーの雪玉発射
+    function shootPlayerSnowball() {
+      if (player.snowballRadius <= 0.25) return;
+
+      const spawnPos = playerMesh.position.clone().add(
+        player.direction.clone().multiplyScalar(player.radius + player.snowballRadius + 0.2)
+      );
+
+      const ballGeo = new THREE.SphereGeometry(player.snowballRadius, 16, 16);
+      const ballMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.1 });
+      const mesh = new THREE.Mesh(ballGeo, ballMat);
+      mesh.position.copy(spawnPos);
+      mesh.castShadow = true;
+      scene.add(mesh);
+
+      playerSnowballs.push({
+        mesh: mesh,
+        dir: player.direction.clone(),
+        speed: 0.45,
+        radius: player.snowballRadius
+      });
+
+      // チャージリセット
+      player.snowballRadius = 0.2;
+    }
+
+    // ゲームリセット・スタート
+    function startGame() {
+      score = 0;
+      playerHp = 100;
+      timeLeft = 30;
+      gameState = 'PLAYING';
+
+      // プレイヤーリセット
+      player.position.set(0, 0.8, 12);
+      targetPosition.set(0, 0.8, 12);
+      playerMesh.position.copy(player.position);
+      player.snowballRadius = 0.2;
+
+      // 古い雪玉・敵の削除
+      playerSnowballs.forEach(b => scene.remove(b.mesh));
+      enemySnowballs.forEach(b => scene.remove(b.mesh));
+      enemies.forEach(e => e.destroy());
+      playerSnowballs = [];
+      enemySnowballs = [];
+      enemies = [];
+
+      // 敵を5体生成
+      const positions = [
+        [-12, -12], [12, -12], [0, -6], [-8, -2], [8, -2]
+      ];
+      positions.forEach(pos => {
+        enemies.push(new Enemy3D(pos[0], pos[1]));
+      });
+
+      // UI更新
+      scoreText.textContent = `${score} / 5`;
+      timerText.textContent = `${timeLeft}秒`;
+      hpBar.style.width = '100%';
+      overlay.classList.add('hidden');
+
+      // 30秒カウントダウンタイマー
+      if (timerInterval) clearInterval(timerInterval);
+      timerInterval = setInterval(() => {
+        if (gameState === 'PLAYING') {
+          timeLeft--;
+          timerText.textContent = `${timeLeft}秒`;
+          if (timeLeft <= 0) {
+            endGame(false);
+          }
+        }
+      }, 1000);
+    }
+
+    // ゲーム終了判定
+    function endGame(isWin) {
+      gameState = 'GAMEOVER';
+      clearInterval(timerInterval);
+      overlay.classList.remove('hidden');
+
+      if (isWin) {
+        overlayTitle.textContent = '🎉 勝利！';
+        overlayTitle.className = 'text-3xl font-black text-yellow-400 mb-4';
+        overlayDescription.innerHTML = `<p class="text-center text-base">見事に30秒以内にすべての敵を倒しました！</p>`;
+      } else {
+        overlayTitle.textContent = '💀 敗北...';
+        overlayTitle.className = 'text-3xl font-black text-red-400 mb-4';
+        overlayDescription.innerHTML = `<p class="text-center text-base">${playerHp <= 0 ? 'HPがゼロになりました！' : '制限時間切れです！'}</p>`;
+      }
+      startBtn.textContent = 'もう一度遊ぶ';
+    }
+
+    startBtn.addEventListener('click', startGame);
+
+    // メインフレーム更新ルーチン
+    function animate() {
+      requestAnimationFrame(animate);
+
+      if (gameState === 'PLAYING') {
+        // --- プレイヤー移動・回転処理 ---
+        const distToTarget = playerMesh.position.distanceTo(targetPosition);
+        if (distToTarget > 0.2) {
+          // 目標に向かって移動
+          const moveDir = new THREE.Vector3().subVectors(targetPosition, playerMesh.position).normalize();
+          playerMesh.position.add(moveDir.multiplyScalar(player.speed));
+
+          // 向きの更新
+          player.direction.copy(moveDir).setY(0).normalize();
+          playerMesh.lookAt(playerMesh.position.clone().add(player.direction));
+
+          // 移動中：手元雪玉チャージ
+          if (player.snowballRadius < player.maxSnowballRadius) {
+            player.snowballRadius += player.snowballChargeRate;
+          }
+        }
+
+        // フィールド壁の制限
+        playerMesh.position.x = Math.max(-18.5, Math.min(18.5, playerMesh.position.x));
+        playerMesh.position.z = Math.max(-18.5, Math.min(18.5, playerMesh.position.z));
+
+        // 手持雪玉の位置とスケーリング
+        const heldPos = playerMesh.position.clone().add(
+          player.direction.clone().multiplyScalar(player.radius + player.snowballRadius + 0.1)
+        );
+        heldSnowballMesh.position.copy(heldPos);
+        heldSnowballMesh.scale.setScalar(player.snowballRadius);
+        heldSnowballMesh.visible = (player.snowballRadius > 0.22);
+
+        // --- 敵の更新 ---
+        enemies.forEach(enemy => enemy.update());
+
+        // --- プレイヤーの発射雪玉更新 ---
+        for (let i = playerSnowballs.length - 1; i >= 0; i--) {
+          const ball = playerSnowballs[i];
+          ball.mesh.position.add(ball.dir.clone().multiplyScalar(ball.speed));
+
+          // 範囲外で消滅
+          if (ball.mesh.position.length() > 35) {
+            scene.remove(ball.mesh);
+            playerSnowballs.splice(i, 1);
+            continue;
+          }
+
+          // 敵との衝突判定
+          for (let j = 0; j < enemies.length; j++) {
+            const enemy = enemies[j];
+            if (enemy.alive) {
+              const dist = ball.mesh.position.distanceTo(enemy.mesh.position);
+              if (dist < ball.radius + 0.8) {
+                // 敵撃破
+                enemy.destroy();
+                scene.remove(ball.mesh);
+                playerSnowballs.splice(i, 1);
+                score++;
+                scoreText.textContent = `${score} / 5`;
+
+                if (score >= 5) endGame(true);
+                break;
+              }
+            }
+          }
+        }
+
+        // --- 敵の発射雪玉更新 ---
+        for (let i = enemySnowballs.length - 1; i >= 0; i--) {
+          const ball = enemySnowballs[i];
+          ball.mesh.position.add(ball.dir.clone().multiplyScalar(ball.speed));
+
+          // 範囲外で消滅
+          if (ball.mesh.position.length() > 35) {
+            scene.remove(ball.mesh);
+            enemySnowballs.splice(i, 1);
+            continue;
+          }
+
+          // プレイヤーとの衝突判定
+          const distToPlayer = ball.mesh.position.distanceTo(playerMesh.position);
+          if (distToPlayer < ball.radius + player.radius) {
+            // 被弾処理
+            scene.remove(ball.mesh);
+            enemySnowballs.splice(i, 1);
+
+            playerHp = Math.max(0, playerHp - 25);
+            hpBar.style.width = `${playerHp}%`;
+
+            // ノックバック効果
+            playerMesh.position.add(ball.dir.clone().multiplyScalar(1.5));
+
+            if (playerHp <= 0) {
+              endGame(false);
+            }
+          }
+        }
+      }
+
+      renderer.render(scene, camera);
+    }
+
+    // 起動
+    window.onload = () => {
+      initThree();
+      animate();
+    };
+  </script>
+</body>
+</html>
