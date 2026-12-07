@@ -1,11 +1,13 @@
 <!-- Three.js (3Dライブラリ) -->
-  <script src="https://cdnjs.cloudflare.com/ajax/libs/t<!DOCTYPE html>
+ <!DOCTYPE html>
 <html lang="ja">
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
   <title>3D雪玉合戦</title>
-  <script src="https://cdn.tailwindcss.com"></script>hree.js/r128/three.min.js"></script>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <!-- Three.js (3Dライブラリ) -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
   <style>
     body {
       user-select: none;
@@ -85,22 +87,12 @@
     let enemySnowballs = [];
 
     // 入力・レイキャスト管理
-    const raycaster = new THREE.Raycaster();
-    const mouse = new THREE.Vector2();
-    const targetPosition = new THREE.Vector3(0, 0, 10);
+    let raycaster, mouse, targetPosition;
     let isMouseMoving = false;
     let mouseStopTimer = null;
 
     // プレイヤー状態
-    const player = {
-      position: new THREE.Vector3(0, 0.8, 12),
-      radius: 0.8,
-      speed: 0.25,
-      snowballRadius: 0.2,
-      maxSnowballRadius: 1.2,
-      snowballChargeRate: 0.015,
-      direction: new THREE.Vector3(0, 0, -1)
-    };
+    let player;
 
     // UI要素の参照
     const scoreText = document.getElementById('scoreText');
@@ -114,6 +106,21 @@
 
     // --- 初期化処理 (Three.jsセットアップ) ---
     function initThree() {
+      // Three.js依存オブジェクトの初期化
+      raycaster = new THREE.Raycaster();
+      mouse = new THREE.Vector2();
+      targetPosition = new THREE.Vector3(0, 0, 10);
+
+      player = {
+        position: new THREE.Vector3(0, 0.8, 12),
+        radius: 0.8,
+        speed: 0.25,
+        snowballRadius: 0.2,
+        maxSnowballRadius: 1.2,
+        snowballChargeRate: 0.015,
+        direction: new THREE.Vector3(0, 0, -1)
+      };
+
       // シーン
       scene = new THREE.Scene();
       scene.background = new THREE.Color(0x0f172a);
